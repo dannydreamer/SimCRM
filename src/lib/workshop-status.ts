@@ -2,6 +2,7 @@ import { prisma } from "./prisma"
 import { WorkshopStatus } from "@prisma/client"
 import { unmetReadyConditions } from "./workshop-readiness"
 import { unmetMinorTasks } from "./workshop-minor-tasks"
+import { letterProgress } from "./room-letters"
 
 /**
  * Has the workshop finished? Built from `date` + `endTime` ("HH:MM"), with a
@@ -40,8 +41,11 @@ export function workshopHasEnded(
  *  READY     → SPECIFIED: any READY condition becomes unmet (before date), from
  *                         either half of the gate
  *  READY     → CLOSING  : workshop date has passed
- *  CLOSING   → CLOSED   : all rooms have letterReceived
- *  CLOSED    → CLOSING  : any room loses letterReceived
+ *  CLOSING   → CLOSED   : every staffed room has letterReceived (room-letters.ts)
+ *  CLOSED    → CLOSING  : any staffed room loses letterReceived
+ *
+ * Once a workshop is in CLOSING or CLOSED, any active room still without a
+ * facilitator is soft-cancelled here — see `cancelUnstaffedRooms` below.
  *
  * Actor feedback is deliberately **not** a closing condition. It is documented
  * when the documenter gets to it, which is often long after the Tech has nothing
@@ -75,7 +79,7 @@ export async function checkAndAdvanceStatus(workshopId: string): Promise<string 
       roomLocations: { select: { location: true } },
       rooms: {
         where: { cancelled: false },
-        select: { id: true, pptReceived: true, letterReceived: true },
+        select: { id: true, facilitatorId: true, pptReceived: true, letterReceived: true },
       },
       scenarios: {
         where: { cancelled: false },
@@ -152,15 +156,19 @@ export async function checkAndAdvanceStatus(workshopId: string): Promise<string 
     }
 
   } else if (w.status === "CLOSING") {
-    const hasRooms   = w.rooms.length > 0
-    const allLetters = hasRooms && w.rooms.every((r) => r.letterReceived)
-    if (allLetters) newStatus = "CLOSED"
+    // Only staffed rooms owe a letter — an unstaffed room can't have one ticked.
+    if (letterProgress(w.rooms).allIn) newStatus = "CLOSED"
 
   } else if (w.status === "CLOSED") {
     // Regression: a letter was unchecked
-    const hasRooms   = w.rooms.length > 0
-    const allLetters = hasRooms && w.rooms.every((r) => r.letterReceived)
-    if (!allLetters) newStatus = "CLOSING"
+    if (!letterProgress(w.rooms).allIn) newStatus = "CLOSING"
+  }
+
+  // A room that reached the end of its workshop with nobody assigned never ran.
+  // Facilitator assignment is frozen from CLOSING on, so it never will.
+  const effective = newStatus ?? w.status
+  if ((effective === "CLOSING" || effective === "CLOSED") && w.rooms.some((r) => !r.facilitatorId)) {
+    await cancelUnstaffedRooms([workshopId])
   }
 
   if (newStatus) {
@@ -169,4 +177,27 @@ export async function checkAndAdvanceStatus(workshopId: string): Promise<string 
   }
 
   return null
+}
+
+/**
+ * Soft-cancels every active room with no facilitator in the given workshops —
+ * a room booked, never staffed and never cancelled, once its workshop is over.
+ * Spec §4.4.
+ *
+ * Called on the way into CLOSING (here, and from the date sweep in
+ * `GET /api/sadnaot`) and on any later evaluation, which catches workshops that
+ * were already past their date when this rule arrived.
+ *
+ * Deliberately quieter than a manual cancellation (§4.7): no room-cancelled
+ * banner and no `ROOM_CANCELLED` log for the Caster, because the workshop has
+ * already happened and there is nothing for anyone to act on. Step 2 castings
+ * in the room are kept — every query already ignores castings in a cancelled
+ * room, so they drop out of the counts without losing the record.
+ */
+export async function cancelUnstaffedRooms(workshopIds: string[]): Promise<void> {
+  if (workshopIds.length === 0) return
+  await prisma.room.updateMany({
+    where: { workshopId: { in: workshopIds }, cancelled: false, facilitatorId: null },
+    data:  { cancelled: true },
+  })
 }

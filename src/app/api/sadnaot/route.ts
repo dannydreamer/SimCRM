@@ -6,9 +6,10 @@ import { castingProgress, castingState } from "@/lib/casting-progress"
 import { castingPool } from "@/lib/casting-pool"
 import { readinessAlert } from "@/lib/workshop-readiness"
 import { CAN_CREATE_WORKSHOP, hasAny } from "@/lib/roles"
-import { workshopHasEnded } from "@/lib/workshop-status"
+import { cancelUnstaffedRooms, workshopHasEnded } from "@/lib/workshop-status"
 import { visibleEventAt } from "@/lib/notification-window"
 import { actorTraining } from "@/lib/actor-training"
+import { letterProgress } from "@/lib/room-letters"
 
 export async function GET() {
   const session = await getServerSession(authOptions)
@@ -77,9 +78,13 @@ export async function GET() {
       where: { id: { in: nowClosing.map((w) => w.id) } },
       data:  { status: "CLOSING" },
     })
+    await cancelUnstaffedRooms(nowClosing.map((w) => w.id))
     // Serve the new status in this same response rather than making the table
     // wait for a refetch to stop lying.
-    for (const w of nowClosing) w.status = "CLOSING"
+    for (const w of nowClosing) {
+      w.status = "CLOSING"
+      for (const r of w.rooms) if (!r.facilitatorId) r.cancelled = true
+    }
   }
 
   return NextResponse.json(
@@ -123,8 +128,8 @@ export async function GET() {
       const pptTotal  = activeRooms.length
       const pptFilled = activeRooms.filter((r) => r.pptReceived).length
 
-      const letterTotal  = activeRooms.length
-      const letterFilled = activeRooms.filter((r) => r.letterReceived).length
+      // Only staffed rooms owe a letter — §4.5, room-letters.ts
+      const { filled: letterFilled, total: letterTotal } = letterProgress(activeRooms)
 
       const activeRoomIds = new Set(activeRooms.map((r) => r.id))
       const completedFeedbackSet = new Set(
