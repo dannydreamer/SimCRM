@@ -19,6 +19,7 @@ import {
 } from "@/lib/actor-training"
 import { celebrate } from "@/lib/celebrate"
 import { pptBlockReason } from "@/lib/room-ppt"
+import { letterProgress } from "@/lib/room-letters"
 
 // The participants' feedback Google Form is a single standing form shared by every
 // workshop — the copied מחרוזת is pasted into it as a new option, so the link sits
@@ -1808,8 +1809,7 @@ export default function WorkshopDetailPage() {
                 <p className="text-xs text-gray-400 italic">הסדנה מוכנה — תועבר ל״בתהליך סגירה״ אוטומטית לאחר תאריך הסדנה</p>
               )}
               {w.status === "CLOSING" && !w.cancelled && (() => {
-                const activeRooms = w.rooms.filter((r) => !r.cancelled)
-                const allLetters = activeRooms.length > 0 && activeRooms.every((r) => r.letterReceived)
+                const letters = letterProgress(w.rooms)
                 const Item = ({ ok, label }: { ok: boolean; label: string }) => (
                   <div className="flex items-center gap-2 text-xs">
                     <span className={ok ? "text-brand-green font-bold" : "text-gray-300"}>{ok ? "✓" : "○"}</span>
@@ -1819,7 +1819,7 @@ export default function WorkshopDetailPage() {
                 return (
                   <div className="flex flex-col gap-1.5 bg-gray-50 rounded-lg px-4 py-3">
                     <p className="text-xs font-semibold text-gray-500 mb-1">נדרש למעבר אוטומטי ל״סגור״:</p>
-                    <Item ok={allLetters} label={`כל המכתבים סומנו (${activeRooms.filter(r => r.letterReceived).length}/${activeRooms.length})`} />
+                    <Item ok={letters.allIn} label={`כל המכתבים סומנו (${letters.filled}/${letters.total})`} />
                   </div>
                 )
               })()}
