@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation"
 import { useUser } from "@/app/(app)/user-context"
 import { dismissalKey, pruneDismissals } from "@/lib/notification-window"
 import { shortDate, type ActorTraining } from "@/lib/actor-training"
+import { CAN_EXPORT_ACTOR_ACTIVITY, hasAny } from "@/lib/roles"
+import ActorActivityExportDialog from "@/components/ActorActivityExportDialog"
 
 interface ChangeLog {
   id: string
@@ -100,6 +102,7 @@ export default function LihukimLandingPage() {
   // stay keyed by log id: each log row is already one event with its own id, so
   // unlike the workshop warnings there was never anything to collide.
   const [dismissedLogIds, setDismissedLogIds] = useState<Set<string>>(new Set())
+  const [showExport, setShowExport] = useState(false)
 
   useEffect(() => {
     fetch("/api/lihukim", { cache: "no-store" })
@@ -365,8 +368,9 @@ export default function LihukimLandingPage() {
               )}
             </p>
           </div>
+          <div className="flex items-center gap-2 flex-wrap">
           {workshops.length > 0 && (
-            <div className="flex items-center gap-2">
+            <>
               <button
                 onClick={toggleUpcomingOnly}
                 className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors ${
@@ -385,8 +389,17 @@ export default function LihukimLandingPage() {
                 }`}>
                 {pendingOnly ? "✓ ממתינות בלבד" : "ממתינות בלבד"}
               </button>
-            </div>
+            </>
           )}
+          {/* Who worked which workshops, for the actors' payments. §14 F-05 */}
+          {hasAny(user.roles, CAN_EXPORT_ACTOR_ACTIVITY) && (
+            <button
+              onClick={() => setShowExport(true)}
+              className="px-3 py-1.5 text-xs font-semibold border border-gray-300 rounded hover:bg-gray-50 text-gray-700 transition-colors">
+              ייצוא פעילות שחקנים
+            </button>
+          )}
+          </div>
         </div>
       </div>
 
@@ -488,6 +501,8 @@ export default function LihukimLandingPage() {
           </div>
         )}
       </div>
+
+      {showExport && <ActorActivityExportDialog onClose={() => setShowExport(false)} />}
     </div>
   )
 }

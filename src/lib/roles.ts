@@ -89,6 +89,10 @@ export const CAN_GENERATE_DECKS = ["MANAGER", "TECH"]
 // tokens up is skilled work, so it stays with the Manager.
 export const CAN_MANAGE_DECK_TEMPLATES = ["MANAGER"]
 
+// Export פעילות שחקנים — who worked which workshops, for the actors' payments
+// (/lihukim, §14 F-05). The Caster books the actors, the Manager pays them.
+export const CAN_EXPORT_ACTOR_ACTIVITY = ["MANAGER", "CASTER"]
+
 export function hasAny(roles: string[], allowed: readonly string[]): boolean {
   return allowed.some((r) => roles.includes(r))
 }

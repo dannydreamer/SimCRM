@@ -766,6 +766,7 @@ A workshop still `בוצע איתור צרכים` with **nothing** outstanding r
 | **Send to casting** | ✓ | ✓ | ✓ | — | — | — |
 | Casting — view | ✓ | — | — | ✓ | — | — |
 | Casting — availability, Step 1, Step 2 | ✓ | — | — | ✓ | — | — |
+| Casting — **export פעילות שחקנים** (§14 F-05) | ✓ | — | — | ✓ | — | — |
 | Actors — view | ✓ | ✓ | ✓ | ✓ | ✓ | — |
 | Actors — **create** | ✓ | ✓ | ✓ | ✓ | — | — |
 | Actors — **edit** | ✓ | ✓ | ✓ | ✓ | — | — |
@@ -1204,6 +1205,8 @@ See §7. The landing page lists workshops sent to casting, with change-alert ban
 **אימון שחקנים (§3.5.1).** The landing table has an **אימון** column beside תאריך — the training's time, its date only when it is not the workshop's own day, and its place beneath; *טרם הוזן* in grey on a legacy workshop. On a phone the column is dropped and the same lines sit inside the date cell, under the start time — a fourth column crushed the group names to a word per line. On `/lihukim/[id]` it is a highlighted line directly under the 📋 דרישות הסדנה header, **outside** the collapsible body so it stays on screen with the requirements folded away. `[code]`
 
 **Two independent filter pills, both toggleable:** `סדנאות עתידיות בלבד` (**on** by default; date-only comparison, a workshop happening today still counts as upcoming) and `ממתינות בלבד` (**off** by default). They stack — each only narrows the list. **Both choices persist per user in `localStorage`** (`simcrm:lihukim-filters:<userId>`), so the defaults apply only until the user first touches a pill; the same idiom as the workshop table's feedback-only toggle (§8.2). The default therefore shows every upcoming workshop *including ones already fully cast*, because a finished casting is not a closed one: rooms get added, actors drop out, and the Caster edits it. `ממתינות בלבד` was the sole filter and defaulted on, which hid exactly those workshops. `[code]`
+
+**ייצוא פעילות שחקנים** — a button beside the filter pills, **Manager and Caster** (`CAN_EXPORT_ACTOR_ACTIVITY`, enforced in `GET /api/lihukim/export`). It opens a dialog to choose the period and downloads one Excel file; see §14 F-05 for what it contains. `[code]`
 
 ### 8.6 Calendar — `/luach`
 
@@ -1716,14 +1719,40 @@ After scenarios are written, the system generates a ready-to-copy WhatsApp messa
 
 ### F-05 · Actor Activity & Payments Dashboard
 
-**Access:** Manager only.
+**Access:** Manager only for the dashboard. Items 1–2 are **built as an Excel export** open to the Manager **and the Caster** — the Caster books the actors, the Manager pays them.
 
 Combines actor work activity with payment-order tracking, built on data already in the system.
 
-1. **Workshop activity summary** — workshops that took place, each showing which actors played. Auto-populated from casting records.
-2. **Per-actor activity** — how many workshops each actor worked in a given month. Filterable by month. Auto-calculated.
+1. **Workshop activity summary** — workshops that took place, each showing which actors played. Auto-populated from casting records. **Built as an export** — see below. `[code]`
+2. **Per-actor activity** — how many workshops each actor worked in a given period. **Built as an export** — see below. `[code]`
 3. **Payment order tracking** — a manual ✓ per actor indicating they sent their payment order. Orders arrive via WhatsApp; Manager or Tech marks it. No actor-facing interaction is planned.
 4. **Payment reminder** *(possibly)* — a passive flag for actors who worked but haven't sent an order. Not an automated message.
+
+#### ייצוא פעילות שחקנים — items 1 and 2 `[code]`
+
+A **ייצוא פעילות שחקנים** button on the ליהוק landing page (§8.5) opens a dialog with three ways to choose the period:
+
+- **מחזור תשלום** *(default)* — actors are paid per cycle from the **18th** of one month to the **17th** of the next. Named by the month it ends in (*דצמבר 2026 · 18.11.26–17.12.26*). The last twelve are offered; the default is the latest cycle that has **fully ended**.
+- **חודש קלנדרי** — the last twelve months; the default is the latest finished month.
+- **טווח תאריכים** — any from–to, both ends inclusive.
+
+It downloads `פעילות שחקנים <from>–<to>.xlsx`, right-to-left, with two sheets:
+
+| Sheet | Columns | One row per | Order |
+|---|---|---|---|
+| **סדנאות** | תאריך · סדנה · שחקנים | workshop | date, then start time |
+| **שחקנים** | שחקן/ית · מספר סדנאות · סדנאות | actor who worked at least once | name |
+
+- **סדנה** is `ארגון — קבוצה`. The actor list is comma-separated, by name. On the שחקנים sheet each workshop reads `ארגון — קבוצה (7.5.26)`.
+- **Who counts is Step 2 of casting** (§7) — the actors placed in a scenario × room, not the Step-1 confirmations. Placements in a cancelled room or scenario do not count: that room did not run. An actor in several rooms of one workshop counts **once**.
+- **Directors count**, marked `(בימוי)` after the name on the סדנאות sheet and inside the parentheses on the שחקנים sheet (`… (7.5.26, בימוי)`).
+- **Only workshops that have happened:** the range is cut at **today** (Israel time, today included), whatever is asked — the dialog says so when the chosen period is still running. A wholly future range is refused.
+- **Cancelled workshops are left out.** A past workshop with nobody cast still gets its row on the סדנאות sheet, with the actors cell empty — it points at a casting that was never entered.
+- Actors with no workshops in the period are not listed.
+
+`src/lib/actor-activity.ts` holds the periods and both sheets' rows as pure functions; `npm run check:actor-activity`. No schema change.
+
+**Not yet built:** items 3–4, the dashboard itself.
 
 **Deferred:** whether the ✓ is per workshop or per month. Whether Tech can mark it or Manager only. Whether the reminder is a passive dashboard flag or an active notification.
 
@@ -2042,6 +2071,7 @@ Sessions 1–19 as built. Branch naming `session-N-*`, merged to `develop` then 
 | **8 Nov 2026** | — | **F-06: decisions for widening to the Techs** (§14 F-06). Spec only — nothing built, and whether to build is still open. One template per facilitator, each using its own subset of tokens; a "צור מצגת" per Room's facilitator on Workshop Detail, opening the same screen prefilled; all Techs see every deck, replacing the share toggle; approved text saved per workshop and reused for every facilitator's deck, kept inside the deck screen. |
 | **9 Nov 2026** | — | **F-06 widened to the Techs** (§14 F-06, §3.14, §5.2, §8.4, §8.14, §9.3). Branch `decks_for_techs`. Managers and Techs (`CAN_GENERATE_DECKS`) open the deck screen from a **מצגות מתחקרים** button on the rooms card; the Daniel-only email check, the share toggle and the ⋯ link are gone, and every Tech sees every deck. One template per facilitator, uploaded by the Manager in /settings (`CAN_MANAGE_DECK_TEMPLATES`), which reports the tokens found, unknown and missing. The text is entered once and saved per workshop, and the screen shows only the fields some template uses. One row per facilitator: generate (or all at once), download, and the room's existing מצגת box, which generating never ticks. Generating is blocked by the same rules as the מצגת box — every scenario written, the date not passed. Any empty token now comes out empty instead of staying visible; empty fields warn before generating instead of blocking; the icebreaker is never filled. Migration `20261109120000_decks_for_techs`: `DeckFile.ownerId` → `facilitatorId` (Daniel's template and decks stay his), plus `generatedById`, `templateId`, `label`, `tokens`, minus `sharedAt`; new table `WorkshopDeckContent`, in the nightly backup, `anon`/`authenticated` revoked. Several templates per facilitator recorded as later. |
 | **15 Nov 2026** | — | **Unstaffed rooms no longer block closing** (branch `fix/letters_unstaffed_rooms`, §4.4, §4.5, §8.2). A workshop with a second room that was never staffed and never cancelled sat in `בתהליך סגירה` forever, waiting for a מכתב that could not be ticked — the box requires a facilitator. Two changes. (1) Once a workshop is in `בתהליך סגירה` or `סגור`, every active room still without a facilitator is **soft-cancelled by the system** (§4.4, `cancelUnstaffedRooms()`), from `checkAndAdvanceStatus()` and from the date sweep in `GET /api/sadnaot` — quietly, with no banner or Caster log, and keeping the room's castings; חדרים בפועל drops accordingly. (2) As a backstop, `CLOSING → CLOSED` (and the `CLOSED → CLOSING` regression) count only active rooms with a facilitator, as do the מכתבים column and the Workshop Detail closing checklist, through new `src/lib/room-letters.ts`. Nothing new blocks מוכן — an unstaffed room already did, through its מצגת. No schema change, no migration; stuck workshops are fixed and close on their next visit. |
+| **9 Dec 2026** | — | **F-05 items 1–2: ייצוא פעילות שחקנים** (branch `actor_activity_export`, §14 F-05, §5.2, §8.5). A button on the ליהוק landing page, Manager and Caster (`CAN_EXPORT_ACTOR_ACTIVITY`), downloads an Excel file for a pay cycle (18th–17th), a calendar month or a custom range: sheet סדנאות (date, workshop, actors) and sheet שחקנים (actor, number of workshops, the workshops with dates). Step-2 castings on active rooms and scenarios, directors included and marked; past, non-cancelled workshops only. F-05's access widened from Manager-only for this export. `npm run check:actor-activity`. No schema change, no migration. |
 
 ---
 
