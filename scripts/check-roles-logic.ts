@@ -14,7 +14,7 @@
 import {
   expandRoles, displayRoles, impliedRoles, hasAny,
   CAN_MANAGE_ORGS, CAN_CREATE_WORKSHOP, CAN_CANCEL_WORKSHOP, CAN_DELETE_ORG,
-  CAN_GENERATE_DECKS, CAN_MANAGE_DECK_TEMPLATES,
+  CAN_GENERATE_DECKS, CAN_MANAGE_DECK_TEMPLATES, CAN_EXPORT_ACTOR_ACTIVITY,
   NAV_ITEMS, LOGIN_ROLES, ROLE_LABELS, homePathFor,
 } from "../src/lib/roles"
 
@@ -89,6 +89,10 @@ check("decks: Caster does not",          hasAny(["CASTER"], CAN_GENERATE_DECKS),
 check("templates: Manager yes",          hasAny(["MANAGER"], CAN_MANAGE_DECK_TEMPLATES), true)
 check("templates: Senior Tech no",       hasAny(senior, CAN_MANAGE_DECK_TEMPLATES),      false)
 check("templates: plain Tech no",        hasAny(tech, CAN_MANAGE_DECK_TEMPLATES),        false)
+check("actor activity: Manager yes",     hasAny(["MANAGER"], CAN_EXPORT_ACTOR_ACTIVITY), true)
+check("actor activity: Caster yes",      hasAny(["CASTER"], CAN_EXPORT_ACTOR_ACTIVITY),  true)
+check("actor activity: Senior Tech no",  hasAny(senior, CAN_EXPORT_ACTOR_ACTIVITY),      false)
+check("actor activity: Feedback Doc no", hasAny(["FEEDBACK_DOCUMENTER"], CAN_EXPORT_ACTOR_ACTIVITY), false)
 
 console.log("\n── how she is described back to the user ─────────────────────────")
 
