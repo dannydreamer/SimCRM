@@ -13,6 +13,7 @@ import { CASTING_STATE_LABEL, type CastingState } from "@/lib/casting-progress"
 import { CAN_CREATE_WORKSHOP, hasAny } from "@/lib/roles"
 import { dismissalKey, pruneDismissals } from "@/lib/notification-window"
 import { formatTraining, type ActorTraining } from "@/lib/actor-training"
+import { isOpenTentative, tentativeReminderPhrase, type TentativeReminder } from "@/lib/tentative-workshop"
 
 interface Facilitator { id: string; name: string }
 
@@ -45,6 +46,8 @@ interface WorkshopRow {
   feedbackMissing: number
   feedbackExpected: number
   readiness: Readiness | null
+  /** Non-null from two weeks before the date of an unconfirmed workshop, and after it. §4.9 */
+  tentativeReminder: TentativeReminder | null
   castingSentAt: string | null
   postponedWarning: boolean
   roomCancelledWarning: boolean
@@ -150,6 +153,16 @@ function FeedbackBadge({ missing, expected, href }: { missing: number; expected:
   return href ? <Link href={href} onClick={(e) => e.stopPropagation()}>{inner}</Link> : inner
 }
 
+// The row's half of the decision reminder (§4.9). Purple, like the row, and
+// never beside the red badge — a tentative workshop raises no readiness alert.
+function DecisionBadge({ reminder }: { reminder: TentativeReminder }) {
+  return (
+    <span className="inline-block mt-1 px-1.5 py-0.5 rounded bg-purple-600 text-white text-xs font-bold">
+      ❓ {tentativeReminderPhrase(reminder.daysUntil)} — לא אושרה, לאשר או לבטל
+    </span>
+  )
+}
+
 // The row's half of the readiness alert. The banner above the table carries the
 // detail; the badge's only job is to make the row impossible to scroll past.
 function NotReadyBadge({ readiness }: { readiness: Readiness }) {
@@ -216,6 +229,7 @@ export default function SadnaotPage() {
   const [castingPending,    setCastingPending]    = useState(false)
   const [feedbackPending,   setFeedbackPending]   = useState(false)
   const [notReadyOnly,      setNotReadyOnly]      = useState(false)
+  const [tentativeOnly,     setTentativeOnly]     = useState(false)
   const [sortCol,           setSortCol]           = useState<SortCol>("date")
   const [sortDir,           setSortDir]           = useState<"asc" | "desc">("asc")
 
@@ -286,6 +300,14 @@ export default function SadnaotPage() {
             a.orgName.localeCompare(b.orgName, "he"))
       : [],
     [workshops, isManager, isTech]
+  )
+
+  // Unconfirmed workshops whose decision is due or overdue — counted on the
+  // טנטטיביות filter rather than given a banner of their own: the purple rows
+  // are the reminder, and the count says how many are waiting. §4.9
+  const decisionsDue = useMemo(
+    () => workshops.filter((w) => w.tentativeReminder).length,
+    [workshops]
   )
 
   // One dismissal path for all three banners: add this event's key, prune the
@@ -363,6 +385,7 @@ export default function SadnaotPage() {
       if (castingPending  && !(w.castingTotal > 0 && w.castingFilled < w.castingTotal)) return false
       if (feedbackPending && w.feedbackMissing === 0) return false
       if (notReadyOnly    && !w.readiness) return false
+      if (tentativeOnly   && !isOpenTentative(w)) return false
       return true
     }
 
@@ -380,7 +403,7 @@ export default function SadnaotPage() {
       active:    sorted.filter((w) => !w.cancelled),
       cancelled: viewFilter === "all" ? sorted.filter((w) => w.cancelled) : [],
     }
-  }, [workshops, viewFilter, facilitatorFilter, topicFilter, dateFrom, dateTo, castingPending, feedbackPending, notReadyOnly, sortCol, sortDir])
+  }, [workshops, viewFilter, facilitatorFilter, topicFilter, dateFrom, dateTo, castingPending, feedbackPending, notReadyOnly, tentativeOnly, sortCol, sortDir])
 
   return (
     <div className="flex flex-col h-full">
@@ -562,6 +585,21 @@ export default function SadnaotPage() {
           }`}>
           ⏳ פידבק חסר
         </button>
+        <button
+          onClick={() => setTentativeOnly((v) => !v)}
+          title="סדנאות שעדיין לא אושרו. שבועיים לפני התאריך הן מסומנות לאישור או לביטול"
+          className={`px-3 py-1.5 rounded-full text-xs font-medium transition-colors ${
+            tentativeOnly ? "bg-purple-600 text-white" : "bg-gray-100 text-gray-600 hover:bg-gray-200"
+          }`}>
+          ❓ טנטטיביות
+          {decisionsDue > 0 && (
+            <span className={`mr-1.5 px-1.5 rounded-full text-[11px] font-bold ${
+              tentativeOnly ? "bg-white text-purple-700" : "bg-purple-600 text-white"
+            }`}>
+              {decisionsDue} להחלטה
+            </span>
+          )}
+        </button>
       </div>
 
       {/* Table */}
@@ -593,14 +631,19 @@ export default function SadnaotPage() {
                   <tr key={w.id}
                     onClick={() => router.push(`/sadnaot/${w.id}`)}
                     className={`border-b border-gray-100 last:border-0 cursor-pointer transition-colors ${
-                      w.readiness ? "bg-red-50 hover:bg-red-100" : "hover:bg-gray-50"
+                      // Red and purple never meet: a tentative workshop raises no
+                      // readiness alert (§4.8). Purple deepens once a decision is due.
+                      w.readiness           ? "bg-red-50 hover:bg-red-100"
+                      : w.tentativeReminder ? "bg-purple-100 hover:bg-purple-200"
+                      : isOpenTentative(w)  ? "bg-purple-50/60 hover:bg-purple-50"
+                      : "hover:bg-gray-50"
                     }`}>
 
                     <td className="px-3 py-2.5 whitespace-nowrap">
                       <div className="flex items-center gap-1.5">
                         <span className="font-medium text-gray-900">{fmtDate(w.date)}</span>
                         {w.tentative && (
-                          <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 text-xs font-semibold leading-none">?</span>
+                          <span className="px-1.5 py-0.5 rounded bg-purple-100 text-purple-700 text-xs font-semibold leading-none">?</span>
                         )}
                       </div>
                       <span className="block text-xs text-gray-400">{w.startTime}–{w.endTime}</span>
@@ -621,12 +664,13 @@ export default function SadnaotPage() {
                       <span className={`inline-block px-2 py-0.5 rounded-full text-xs font-medium ${STATUS_COLOR[w.status] ?? "bg-gray-100 text-gray-500"}`}>
                         {STATUS_HE[w.status] ?? w.status}
                       </span>
-                      {w.status === "NEW" && new Date(w.date) < new Date() && (
+                      {w.status === "NEW" && !w.tentativeReminder && new Date(w.date) < new Date() && (
                         <span className="block mt-0.5 px-1.5 py-0.5 rounded bg-red-100 text-red-700 text-xs font-semibold">
                           ⚠ תאריך עבר ולא בוצע איתור צרכים
                         </span>
                       )}
                       {w.readiness && <NotReadyBadge readiness={w.readiness} />}
+                      {w.tentativeReminder && <DecisionBadge reminder={w.tentativeReminder} />}
                     </td>
 
                     <td className="px-3 py-2.5 text-center">

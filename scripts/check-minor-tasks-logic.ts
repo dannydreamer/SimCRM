@@ -150,7 +150,7 @@ function bigConditionsMet(): ReadinessInput {
 
 function alertFor(status: string, dateISO: string, over: Partial<MinorTaskInput> = {}) {
   return readinessAlert(
-    { ...bigConditionsMet(), ...tasks(over), status, cancelled: false, date: dateISO },
+    { ...bigConditionsMet(), ...tasks(over), status, cancelled: false, tentative: false, date: dateISO },
     NOW
   )
 }
@@ -163,7 +163,7 @@ check("SPECIFIED but past → silent", alertFor("SPECIFIED", "2026-09-10"), null
 check("SPECIFIED and a month out → silent, outside the 7-day window",
   alertFor("SPECIFIED", "2026-10-20"), null)
 check("cancelled → silent",
-  readinessAlert({ ...bigConditionsMet(), ...tasks(), status: "SPECIFIED", cancelled: true, date: "2026-09-18" }, NOW),
+  readinessAlert({ ...bigConditionsMet(), ...tasks(), status: "SPECIFIED", cancelled: true, tentative: false, date: "2026-09-18" }, NOW),
   null)
 
 console.log("\n── readinessAlert: what it does raise ────────────────────────────")
@@ -174,7 +174,7 @@ check("SPECIFIED, three days out, big conditions met, no minor tasks done",
 check("minor tasks alone are enough to raise it — this is the new behaviour",
   alertFor("SPECIFIED", "2026-09-18")!.unmet.length, 0)
 check("everything ticked → silent, nothing left to shout about",
-  readinessAlert({ ...bigConditionsMet(), ...allTicked(), status: "SPECIFIED", cancelled: false, date: "2026-09-18" }, NOW),
+  readinessAlert({ ...bigConditionsMet(), ...allTicked(), status: "SPECIFIED", cancelled: false, tentative: false, date: "2026-09-18" }, NOW),
   null)
 // A סדנה חדשה still reports only איתור צרכים out of the big five — but its
 // minor tasks are listed in full. תיקתק is booked and names are chased long
@@ -186,7 +186,7 @@ check("סדנה חדשה reports איתור צרכים AND its minor tasks",
 check("סדנה חדשה still hides the four downstream big conditions",
   alertFor("NEW", "2026-09-18")!.unmet, ["needsAssessment"])
 check("a סדנה חדשה with every minor task ticked reports only איתור צרכים",
-  readinessAlert({ ...bigConditionsMet(), ...allTicked(), status: "NEW", cancelled: false, date: "2026-09-18" }, NOW),
+  readinessAlert({ ...bigConditionsMet(), ...allTicked(), status: "NEW", cancelled: false, tentative: false, date: "2026-09-18" }, NOW),
   { daysUntil: 3, unmet: ["needsAssessment"], minorUnmet: [] })
 check("an EXTERNAL סדנה חדשה reports all seven",
   alertFor("NEW", "2026-09-18", { locationType: "EXTERNAL" })!.minorUnmet, ALL_KEYS)
@@ -195,7 +195,7 @@ check("an EXTERNAL סדנה חדשה reports all seven",
 // in two rows, and the one the table renders as chips plus a count.
 const both = readinessAlert(
   { ...bigConditionsMet(), feedbackFormAdded: false, ...tasks({ tiktakOrdered: true }),
-    status: "SPECIFIED", cancelled: false, date: "2026-09-16" },
+    status: "SPECIFIED", cancelled: false, tentative: false, date: "2026-09-16" },
   NOW
 )
 check("both halves reported separately", both,

@@ -129,7 +129,9 @@ export interface ReadinessAlert {
  * there is nothing to shout about.
  *
  * Silent for: cancelled workshops, anything already READY or past its date
- * (CLOSING/CLOSED have their own flags, §11), and anything more than a week out.
+ * (CLOSING/CLOSED have their own flags, §11), anything more than a week out, and
+ * **tentative workshops** — one that is not confirmed is not prepared, and the
+ * only thing it raises is the decision reminder (tentative-workshop.ts, §4.9).
  *
  * A סדנה חדשה reports only איתור צרכים out of the five big conditions: everything
  * downstream of the needs assessment is genuinely unmet as well, but none of it
@@ -141,10 +143,13 @@ export interface ReadinessAlert {
  * than work blocked behind something else.
  */
 export function readinessAlert(
-  w: ReadinessInput & MinorTaskInput & { status: string; cancelled: boolean; date: Date | string },
+  w: ReadinessInput & MinorTaskInput & {
+    status: string; cancelled: boolean; tentative: boolean; date: Date | string
+  },
   now: Date = new Date()
 ): ReadinessAlert | null {
   if (w.cancelled) return null
+  if (w.tentative) return null
   if (w.status !== "NEW" && w.status !== "SPECIFIED") return null
 
   const daysUntil = daysUntilWorkshop(w.date, now)

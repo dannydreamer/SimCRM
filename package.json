@@ -16,7 +16,8 @@
     "check:training": "tsx scripts/check-training-logic.ts",
     "check:notifications": "tsx scripts/check-notification-logic.ts",
     "check:deck": "tsx scripts/check-deck-logic.ts",
-    "check:actor-activity": "tsx scripts/check-actor-activity-logic.ts"
+    "check:actor-activity": "tsx scripts/check-actor-activity-logic.ts",
+    "check:tentative": "tsx scripts/check-tentative-logic.ts"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"
