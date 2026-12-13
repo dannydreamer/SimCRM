@@ -41,6 +41,8 @@ export function workshopHasEnded(
  *  READY     → SPECIFIED: any READY condition becomes unmet (before date), from
  *                         either half of the gate
  *  READY     → CLOSING  : workshop date has passed
+ *                         (SPECIFIED/READY → CLOSING is held while the workshop
+ *                         is tentative — it may never have run. §4.9)
  *  CLOSING   → CLOSED   : every staffed room has letterReceived (room-letters.ts)
  *  CLOSED    → CLOSING  : any staffed room loses letterReceived
  *
@@ -60,6 +62,7 @@ export async function checkAndAdvanceStatus(workshopId: string): Promise<string 
     select: {
       status: true,
       cancelled: true,
+      tentative: true,
       date: true,
       endTime: true,
       castingSentAt: true,
@@ -140,16 +143,22 @@ export async function checkAndAdvanceStatus(workshopId: string): Promise<string 
 
   let newStatus: string | null = null
 
+  // A tentative workshop whose date has passed is waiting for someone to decide
+  // whether it happened, not for its letters: it holds where it is, and nothing
+  // else is evaluated once it is over. Unticking טנטטיבית is a PATCH, which calls
+  // this again and closes it then. §4.9
+  const closesOnDate = !w.tentative
+
   if (w.status === "SPECIFIED") {
     if (hasEnded) {
-      newStatus = "CLOSING"
+      if (closesOnDate) newStatus = "CLOSING"
     } else if (readyConditionsMet()) {
       newStatus = "READY"
     }
 
   } else if (w.status === "READY") {
     if (hasEnded) {
-      newStatus = "CLOSING"
+      if (closesOnDate) newStatus = "CLOSING"
     } else if (!readyConditionsMet()) {
       // Regression: a condition was unmet before the end time passed
       newStatus = "SPECIFIED"

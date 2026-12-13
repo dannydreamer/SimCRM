@@ -305,8 +305,13 @@ function NewWorkshopForm() {
           <div className="flex flex-col gap-3">
             <label className="flex items-center gap-2 cursor-pointer">
               <input type="checkbox" checked={tentative} onChange={(e) => setTentative(e.target.checked)} className="accent-navy" />
-              <span className="text-sm text-gray-700">סדנה אפשרית (טנטטיבי) — לא אושרה עדיין</span>
+              <span className="text-sm text-gray-700">סדנה אפשרית (טנטטיבית) — לא אושרה עדיין</span>
             </label>
+            {tentative && (
+              <p className="-mt-1 mr-6 text-xs text-purple-700">
+                אין עדיין תאריך? יש לרשום את התאריך שעד אליו צריך להחליט. שבועיים לפניו תופיע תזכורת לאשר או לבטל.
+              </p>
+            )}
             <label className="flex items-center gap-2 cursor-pointer">
               <input type="checkbox" checked={directorRequested} onChange={(e) => setDirectorRequested(e.target.checked)} className="accent-navy" />
               <span className="text-sm text-gray-700">נדרש/ת במאי/ת</span>

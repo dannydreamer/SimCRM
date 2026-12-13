@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react"
 import { useRouter } from "next/navigation"
 import { ROOM_LOCATION_LABELS, ROOM_LOCATION_VALUES } from "@/lib/room-locations"
+import { isOpenTentative } from "@/lib/tentative-workshop"
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -40,6 +41,11 @@ const STATUS_COLORS: Record<string, string> = {
   CLOSED:    "bg-gray-100 border-gray-300 text-gray-500",
   CANCELLED: "bg-red-50 border-red-200 text-red-500",
 }
+
+// An unconfirmed workshop reads as one on the calendar too, whatever its status:
+// purple and dashed, so a date held for a decision is not mistaken for a booking.
+// §4.9
+const TENTATIVE_COLOR = "bg-purple-50 border-purple-300 border-dashed text-purple-900"
 
 const DAY_NAMES = ["ראשון", "שני", "שלישי", "רביעי", "חמישי", "שישי", "שבת"]
 
@@ -153,7 +159,9 @@ function Block({ w, onClick, clashingRooms }: {
   onClick: () => void
   clashingRooms?: Set<string>
 }) {
-  const color = w.cancelled ? STATUS_COLORS.CANCELLED : (STATUS_COLORS[w.status] ?? STATUS_COLORS.NEW)
+  const color = w.cancelled          ? STATUS_COLORS.CANCELLED
+              : isOpenTentative(w)   ? TENTATIVE_COLOR
+              : (STATUS_COLORS[w.status] ?? STATUS_COLORS.NEW)
   const hasClash = !!clashingRooms?.size
   return (
     <button onClick={onClick}
@@ -166,7 +174,7 @@ function Block({ w, onClick, clashingRooms }: {
             className="shrink-0 px-1 rounded bg-red-100 text-red-700 font-bold text-xs">!</span>
         )}
         {w.tentative && (
-          <span className="shrink-0 px-1 rounded bg-amber-100 text-amber-700 font-bold text-xs">?</span>
+          <span className="shrink-0 px-1 rounded bg-purple-100 text-purple-700 font-bold text-xs">?</span>
         )}
         <span className={`truncate ${w.cancelled ? "line-through" : ""}`}>{w.groupName}</span>
         {w.cancelled && (

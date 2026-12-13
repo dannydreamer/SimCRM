@@ -10,6 +10,7 @@ import { cancelUnstaffedRooms, workshopHasEnded } from "@/lib/workshop-status"
 import { visibleEventAt } from "@/lib/notification-window"
 import { actorTraining } from "@/lib/actor-training"
 import { letterProgress } from "@/lib/room-letters"
+import { tentativeReminder } from "@/lib/tentative-workshop"
 
 export async function GET() {
   const session = await getServerSession(authOptions)
@@ -68,8 +69,10 @@ export async function GET() {
   // evaluation (the SPECIFIED/READY → CLOSING leg depends on the date alone), so
   // it can be settled for every row at once; everything else — READY, CLOSED and
   // both regressions — still belongs to checkAndAdvanceStatus. §4.4.
+  //
+  // Tentative workshops are skipped: nobody has said they ran. §4.9
   const nowClosing = workshops.filter(
-    (w) => !w.cancelled &&
+    (w) => !w.cancelled && !w.tentative &&
            (w.status === "SPECIFIED" || w.status === "READY") &&
            workshopHasEnded(w.date, w.endTime, now)
   )
@@ -172,6 +175,7 @@ export async function GET() {
       const readiness = readinessAlert({
         status:                w.status,
         cancelled:             w.cancelled,
+        tentative:             w.tentative,
         date:                  w.date,
         castingSentAt:         w.castingSentAt,
         directorRequested:     w.directorRequested,
@@ -246,6 +250,9 @@ export async function GET() {
         feedbackMissing,
         feedbackExpected,
         readiness,
+        // The decision reminder for an unconfirmed workshop (§4.9). Computed here
+        // for the same reason as `readiness`: Israel's day boundary, one clock.
+        tentativeReminder: tentativeReminder(w, now),
         topics: [...new Map(
           activeScenarios.filter((s) => s.topic).map((s) => [s.topic.id, s.topic.name])
         ).entries()].map(([id, name]) => ({ id, name })),

@@ -274,7 +274,7 @@ Multiple groups with the same name under one organization are permitted — no d
 | directorNotes | String? | |
 | status | WorkshopStatus | Default NEW |
 | cancelled | Boolean | Default false |
-| tentative | Boolean | Shows `?` badge |
+| tentative | Boolean | Not yet confirmed. Shows a purple `?` badge; while set, the readiness alert is silent and the date does not move the workshop to CLOSING, and a decision reminder is raised instead — §4.9 |
 | postponedWarning | Boolean | Set when the date **or start time** changes (§4.7) |
 | **roomCancelledWarning** | Boolean | Caster alert flag |
 | **roomAddedWarning** | Boolean | **Retired** — superseded by derived casting staleness (§7.2.1). Neither read nor written; existing `true` values are inert. Column kept to avoid a migration |
@@ -616,7 +616,7 @@ right**, in this order:
 
 This is deliberate — it surfaces forgotten workshops rather than silently pushing them through the flow.
 
-**SPECIFIED always advances to CLOSING once the date passes**, regardless of checklist completeness. Incomplete PPT, incomplete casting, or missing anything else does **not** block it. Incomplete items remain visible as warnings.
+**SPECIFIED always advances to CLOSING once the date passes**, regardless of checklist completeness — **unless the workshop is tentative**, in which case it holds until someone confirms or cancels it (§4.9). Incomplete PPT, incomplete casting, or missing anything else does **not** block it. Incomplete items remain visible as warnings.
 
 **An unstaffed room is cancelled when the workshop ends.** Once a workshop is in CLOSING (or CLOSED), every active room that still has **no facilitator** is soft-cancelled by the system — it never ran, and facilitator assignment is frozen from CLOSING on, so it never will. This catches the room that was booked, never staffed and never cancelled. Before the date nothing new is needed: such a room already keeps the workshop out of מוכן, because its מצגת box cannot be ticked without a facilitator (§4.6) and the readiness alert (§4.8) reports מצגות as missing. `cancelUnstaffedRooms()` in `src/lib/workshop-status.ts`, called by `checkAndAdvanceStatus()` and by the date sweep in `GET /api/sadnaot`. `[code]`
 
@@ -626,7 +626,7 @@ This is deliberate — it surfaces forgotten workshops rather than silently push
 
 The date check is `workshopHasEnded(date, endTime)`, exported from `src/lib/workshop-status.ts`: the workshop is over once the clock passes its `date` at its `endTime`. A workshop dated in the past transitions immediately; a workshop dated *today* waits for its end time. A missing or malformed `endTime` falls back to 23:59, so bad data can never close a workshop early. `[code]`
 
-**When the date check runs.** `checkAndAdvanceStatus()` is pull-based — it fires on a mutation, or when a workshop's own page is opened (`GET /api/sadnaot/[id]`). Nothing runs it on a clock, so a finished workshop that nobody opens or edits would keep showing its old status. To close that hole, **`GET /api/sadnaot` — the workshops table — sweeps the date-based leg for every row before responding**: any non-cancelled workshop in SPECIFIED or READY whose end time has passed is moved to CLOSING in a single `updateMany`, and the new status is served in that same response. This is the only transition that can be settled in bulk, because it depends on the date alone; READY, CLOSED and both regressions need per-workshop evaluation and stay with `checkAndAdvanceStatus()`. Both callers share `workshopHasEnded()`, so the table and the workshop page can never disagree about whether a workshop is over. `[code]`
+**When the date check runs.** `checkAndAdvanceStatus()` is pull-based — it fires on a mutation, or when a workshop's own page is opened (`GET /api/sadnaot/[id]`). Nothing runs it on a clock, so a finished workshop that nobody opens or edits would keep showing its old status. To close that hole, **`GET /api/sadnaot` — the workshops table — sweeps the date-based leg for every row before responding**: any non-cancelled, **non-tentative** (§4.9) workshop in SPECIFIED or READY whose end time has passed is moved to CLOSING in a single `updateMany`, and the new status is served in that same response. This is the only transition that can be settled in bulk, because it depends on the date alone; READY, CLOSED and both regressions need per-workshop evaluation and stay with `checkAndAdvanceStatus()`. Both callers share `workshopHasEnded()`, so the table and the workshop page can never disagree about whether a workshop is over. `[code]`
 
 **READY can regress to SPECIFIED** if any READY condition becomes unmet before the date passes, from either half of the gate — e.g. an actor is removed from Step 1 casting, a scenario is un-written (which auto-unchecks PPT on all active rooms), מספר משתתפים משוער is cleared, חדר אחר is selected on a workshop where it has not been approved, a משימות נוספות box is unticked (§4.3.1), or the location is changed to חיצוני, which adds task 6 unticked.
 
@@ -704,6 +704,7 @@ Nothing in the system used to warn *before* a date; every flag fired only once t
 
 - status is `סדנה חדשה` or `בוצע איתור צרכים` — anything already `מוכן` is by definition fine, and `בתהליך סגירה` / `סגור` have their own flags
 - not cancelled
+- **not tentative** — a workshop that is not confirmed is not prepared; it raises the decision reminder instead (§4.9)
 - the date is **today or up to 7 days away** (`READINESS_ALERT_DAYS`) — past dates raise nothing here
 
 The alert carries the day count and **both** halves of the gate: the unmet conditions from §4.3 and the outstanding משימות נוספות from §4.3.1, as two separate lists. A `סדנה חדשה` reports **only איתור צרכים** out of the big five: everything downstream is genuinely unmet too, but none of it can be done before the needs assessment is, so listing the rest is noise.
@@ -719,6 +720,27 @@ A workshop still `בוצע איתור צרכים` with **nothing** outstanding r
 **Days are counted on Israel's calendar**, not the server's or the browser's. Workshop dates are stored as UTC midnight of the intended day, so `daysUntilWorkshop()` compares calendar dates via `Asia/Jerusalem` — otherwise Vercel's UTC clock reads a day early every Israeli evening, and the boundary would shift twice a year with DST.
 
 **The alert is a live condition, not an event.** It has no dismiss button and no `localStorage` key, unlike the cancellation and postponement banners (§4.7). It clears itself the moment the last condition is met or the date passes. Where it appears: §8.2 and §8.4.
+
+### 4.9 Tentative workshops — not confirmed, not prepared `[code]`
+
+`tentative` used to be a `?` badge and nothing else. The system treated the workshop as a real one: it raised the readiness alert a week out, and moved it to `בתהליך סגירה` once the date passed, as if it had run. Nothing ever came back to ask whether it was going to happen.
+
+The case that prompted the change (Dec 2026): a batch of December workshops lost their dates and have to be rescheduled, or else cancelled. There is no new date yet, only a deadline — *if nothing is agreed by April, they are cancelled*. The Manager needs to be reminded to make that call.
+
+**There is no separate נדחה status and no undated workshop.** `date` stays required. A tentative workshop's date is read as **the date by which a decision is due**: the Manager enters the deadline and ticks טנטטיבית. The rule is **a workshop that is not confirmed is not prepared**, and the only thing the system raises about it is the decision:
+
+- **No readiness alert** (§4.8), however close the date and however much is missing. The משימות נוספות chip on Workshop Detail (§8.4) stays grey too. There is nothing to rank against the decision reminder, because the two can never apply together.
+- **No date-based CLOSING.** A tentative workshop in SPECIFIED or READY whose date has passed holds its status, in `checkAndAdvanceStatus()` and in the date sweep in `GET /api/sadnaot` (§4.4). Nobody has said it ran. READY↔SPECIFIED and the other transitions behave as before up to the date.
+- **The decision reminder**, from **14 days** before the date (`TENTATIVE_REMINDER_DAYS`). It **does not stop at the date**: a tentative workshop whose date has passed is the one that most needs a decision, and it no longer closes itself. On the workshop table the row turns a deeper purple and carries `❓ בעוד N ימים — לא אושרה, לאשר או לבטל` (`התאריך עבר` once past). On Workshop Detail a purple banner reads *סדנה טנטטיבית — לא אושרה. יש לאשר או לבטל*. It replaces the `⚠ תאריך עבר ולא בוצע איתור צרכים` badge on a past סדנה חדשה, since that one asks for preparation. Like the readiness alert it is a live condition: no dismiss button, no timestamp, no notification window.
+- **Purple everywhere.** An open tentative workshop is lightly tinted purple on the workshop table and drawn purple and dashed on the calendar, whatever its status. Purple was the one colour not already in use. Red is the readiness alert, amber/orange the event banners and בתהליך סגירה, green מוכן. The workshop's `?` badge is purple to match. The facilitator-level `?` (`facilitatorTentative`) is a different thing and stays amber.
+
+**Resolving it.** Unticking טנטטיבית makes it an ordinary workshop again, and everything above comes back at once. The save calls `checkAndAdvanceStatus()`, so a confirmed workshop whose date has passed moves to בתהליך סגירה. A confirmed workshop a few days out that is not ready goes red immediately. Moving the date to the real one is the usual postponement (§4.7), with its banner and Caster log. Cancelling is the usual cancellation; a workshop cancelled after איתור צרכים still counts one room (§8.12).
+
+**What "open" means.** The reminder and the tint apply only to a non-cancelled workshop in NEW, SPECIFIED or READY (`isOpenTentative()`). One already in CLOSING or CLOSED has nothing left to confirm, so ticking the box on an old row raises nothing.
+
+**Not changed: statistics.** The goals grid (§8.12) buckets by `date` and does not read `tentative`. A workshop moved to an April deadline counts in April, and in the next year if the deadline is.
+
+The rule lives in `src/lib/tentative-workshop.ts`, checked by `npm run check:tentative`.
 
 ---
 
@@ -1101,7 +1123,7 @@ Primary landing page for Manager, Tech, Feedback Documenter, and Facilitator.
 | # | Header | Notes |
 |---|---|---|
 | 1 | תאריך | DD.MM.YY, sortable |
-| 2 | ארגון — קבוצה | Sortable. Org name is a clickable link. Tentative `?` badge inline |
+| 2 | ארגון — קבוצה | Sortable. Org name is a clickable link. (The tentative `?` badge sits beside the date in column 1, purple — §4.9) |
 | 3 | חד׳ | Room count |
 | 4 | סטטוס | Colored pill, sortable |
 | 5 | ליהוק | X/Y — **Step 1 numbers** (see below), plus a 🎬 marker when a director is requested |
@@ -1129,6 +1151,8 @@ Primary landing page for Manager, Tech, Feedback Documenter, and Facilitator.
 2. **The row itself is tinted red**, and carries a solid-red badge under the status pill: `🚨 בעוד N ימים — לא מוכן` (`— טרם בוצע איתור צרכים` for a סדנה חדשה). Shown to **all roles**, since it is a property of the row rather than a call to action.
 3. **A filter pill**, `🚨 לא מוכנות לשבוע הקרוב`, narrowing the table to exactly that set. Not persisted between visits.
 
+**Tentative workshops (§4.9).** An open tentative workshop's row is tinted light purple. From 14 days before its date, and after it, the tint deepens and a solid-purple badge under the status pill reads `❓ בעוד N ימים — לא אושרה, לאשר או לבטל` (`התאריך עבר` once past). A **`❓ טנטטיביות`** filter pill narrows the table to open tentative workshops. When any decision is due, the pill carries a count, `N להחלטה`. That count is the roll-up: there is no panel above the table, because the purple rows are the reminder. Shown to **all roles**, like the red row. Red and purple never meet on one row, because a tentative workshop raises no readiness alert. `[code]`
+
 The first badge filters on **Step 2** completeness (`castingFilled < castingTotal`) — deliberately a different measure from the column beside it, hence the explicit לחדרים in the label. Without it the filter would appear to contradict the badge: a row can be returned as "pending" while its ליהוק column reads `2/2`.
 
 The **`⏳ פידבק חסר`** toggle narrows the table to workshops with at least one expected feedback record still unwritten. Since feedback stopped holding a workshop open (§4.5) that set is mostly `סגור`, which the default view hides — so turning the toggle on from `עתידיות + פתוחות` moves the view to `הכל`. `[code]`
@@ -1142,6 +1166,8 @@ Cancelled workshops: strikethrough, dimmed, collapsed at the bottom, visible onl
 **Manager only** — Tech cannot create workshops despite holding workshop edit rights.
 
 Fields: organization (searchable picker + inline "ארגון חדש?" link) · participant group (free text, creates the group on save) · date* · start time* · end time* · מספר חדרים משוער* · location type (מרכז / חיצוני / **זום**) · author (Facilitator-role dropdown) · tentative toggle · director-requested toggle · notes.
+
+- **Ticking טנטטיבית shows a hint**: with no date yet, enter the date by which a decision is due, and a reminder to confirm or cancel appears two weeks before it (§4.9). The same hint appears in Workshop Detail's edit form when the box is newly ticked. `[code]`
 
 - **The organization field is a combobox, not a `<select>`** — `src/components/OrgCombobox.tsx`. The list is **alphabetical by Hebrew collation** (`localeCompare(…, "he")`, city as tie-break), sorted client-side: `GET /api/irgunnim` orders by most recent workshop, which is the right default for the organizations table and the wrong one for a picker. Typing filters by **substring, not prefix** — `אב` keeps every org containing `אב` anywhere in its name or city, so `מכללת אבן ספיר` is reachable without knowing it starts with `מ`. Quotes, gershayim and hyphens are ignored on both sides of the comparison, so `ביס` finds `בי"ס`. The matched run is highlighted, the list caps at 100 rendered rows with a "type to narrow" footer, and arrow keys / Enter / Escape work. The pure ordering and matching live in `src/lib/org-search.ts`, checked by `npm run check:orgsearch`. The field is not a native `required` control any more; submission is gated by the button's own `canSubmit`, which already demands an organization. `[code]`
 - **חיצוני** reveals an address field; **זום** reveals an optional meeting-link field. Switching type clears the previous value. `[code]`
@@ -1170,7 +1196,9 @@ Visible to **everyone who can open the workshop**, Manager and Tech included —
 
 Inside the overlay, a task that does not apply is **absent with no explanation** — a מרכז or זום workshop shows five rows and no line about תיקיות ואביזרי תפאורה. A task that does not apply is not news.
 
-The chip's colour is **graduated by date**, not flat red: green when complete, red inside 7 days (the same `READINESS_ALERT_DAYS` boundary as the alert, so the chip reddens exactly when the banner appears), amber from 8 to 14 days, and grey beyond that or once the date has passed. Every task here blocks READY, but a workshop three months out with nothing ticked is normal, and colouring that red teaches the Tech to ignore red. A past-dated workshop therefore shows a quiet grey `0/6` rather than a permanent alarm.
+The chip's colour is **graduated by date**, not flat red: green when complete, red inside 7 days (the same `READINESS_ALERT_DAYS` boundary as the alert, so the chip reddens exactly when the banner appears), amber from 8 to 14 days, and grey beyond that or once the date has passed. Every task here blocks READY, but a workshop three months out with nothing ticked is normal, and colouring that red teaches the Tech to ignore red. A past-dated workshop therefore shows a quiet grey `0/6` rather than a permanent alarm. A **tentative** workshop's chip stays grey at any date (§4.9).
+
+**Decision reminder (§4.9).** A tentative workshop within 14 days of its date, or past it, shows a purple banner at the top of the banner stack: *❓ סדנה טנטטיבית — לא אושרה. יש לאשר או לבטל*. The line under it gives the date and how far away it is. Once the date has passed it says the workshop will not close by itself until it is confirmed. The header's `?` badge reads `? טנטטיבית`, in purple. `[code]`
 
 The overlay lists the applicable tasks numbered in catalogue order with a checkbox each. **Each box saves on the tick** — no שמור — but the write is awaited and the checkbox renders the server's value, because ticking the last one flips the workshop to `מוכן` and an optimistic box would race the status change. Manager and Tech may tick; a frozen or cancelled workshop shows the list read-only with the reason. For a non-EXTERNAL workshop the EXTERNAL-only task is simply absent (see above).
 
@@ -1212,7 +1240,7 @@ See §7. The landing page lists workshops sent to casting, with change-alert ban
 
 Open to **all roles**. Views: שבוע / שבועיים / חודש (default חודש). Prev/next navigation with a "היום" button; the anchor date persists in localStorage. `[code]`
 
-Each block shows org — group, room count, the selected **physical room(s)**, and facilitator first names (*"לא שובץ"* in red if unassigned), with a left border in the status colour. Cancelled blocks have distinct styling. Clicking a block opens Workshop Detail. Clicking an empty day cell opens the new-workshop form with the date pre-filled. `[spec]`
+Each block shows org — group, room count, the selected **physical room(s)**, and facilitator first names (*"לא שובץ"* in red if unassigned), with a left border in the status colour. Cancelled blocks have distinct styling. **Open tentative workshops are purple with a dashed border**, whatever their status, so a date held for a decision is not mistaken for a booking (§4.9). Clicking a block opens Workshop Detail. Clicking an empty day cell opens the new-workshop form with the date pre-filled. `[spec]`
 
 Within a day cell, blocks are stacked in **start-time order**. This is ordering only — the calendar has no hour grid and blocks are not positioned or sized by time. `[code]`
 
@@ -1565,6 +1593,7 @@ Phase 1 notifications are **in-system visual flags only** — badges, banners, h
 | Trigger | Who sees it | How |
 |---|---|---|
 | **≤ 7 days to the date, still not מוכן** | Manager, Tech (roll-up) · all roles (row + detail banner) | Red panel above the workshop table listing every unmet condition plus a `ועוד N משימות נוספות` count, red-tinted row with a `🚨 בעוד N ימים — לא מוכן` badge, a `🚨 לא מוכנות לשבוע הקרוב` filter pill, and a red banner on Workshop Detail naming every big blocker and the next three משימות נוספות. **The only alert that fires before the date.** Live condition — no dismiss. §4.8, §4.3.1 |
+| **Tentative workshop ≤ 14 days to its date, or past it** | all roles | Deeper-purple row with `❓ … — לא אושרה, לאשר או לבטל`, a count on the `❓ טנטטיביות` filter pill, and a purple banner on Workshop Detail. Live condition — no dismiss, and it does not stop at the date. Replaces the readiness alert for that workshop. §4.9 |
 | Workshop sent to casting | Caster | Pending count + change banner on ליהוק |
 | Scenario/room/counts changed after send | Caster | Change-log banner (amber / red) |
 | **Workshop cancelled** | all roles | Red dismissible banner on the workshop table and on ליהוק, for 14 days (§4.7.1). The row's own strikethrough is permanent and unaffected |
@@ -2072,6 +2101,7 @@ Sessions 1–19 as built. Branch naming `session-N-*`, merged to `develop` then 
 | **9 Nov 2026** | — | **F-06 widened to the Techs** (§14 F-06, §3.14, §5.2, §8.4, §8.14, §9.3). Branch `decks_for_techs`. Managers and Techs (`CAN_GENERATE_DECKS`) open the deck screen from a **מצגות מתחקרים** button on the rooms card; the Daniel-only email check, the share toggle and the ⋯ link are gone, and every Tech sees every deck. One template per facilitator, uploaded by the Manager in /settings (`CAN_MANAGE_DECK_TEMPLATES`), which reports the tokens found, unknown and missing. The text is entered once and saved per workshop, and the screen shows only the fields some template uses. One row per facilitator: generate (or all at once), download, and the room's existing מצגת box, which generating never ticks. Generating is blocked by the same rules as the מצגת box — every scenario written, the date not passed. Any empty token now comes out empty instead of staying visible; empty fields warn before generating instead of blocking; the icebreaker is never filled. Migration `20261109120000_decks_for_techs`: `DeckFile.ownerId` → `facilitatorId` (Daniel's template and decks stay his), plus `generatedById`, `templateId`, `label`, `tokens`, minus `sharedAt`; new table `WorkshopDeckContent`, in the nightly backup, `anon`/`authenticated` revoked. Several templates per facilitator recorded as later. |
 | **15 Nov 2026** | — | **Unstaffed rooms no longer block closing** (branch `fix/letters_unstaffed_rooms`, §4.4, §4.5, §8.2). A workshop with a second room that was never staffed and never cancelled sat in `בתהליך סגירה` forever, waiting for a מכתב that could not be ticked — the box requires a facilitator. Two changes. (1) Once a workshop is in `בתהליך סגירה` or `סגור`, every active room still without a facilitator is **soft-cancelled by the system** (§4.4, `cancelUnstaffedRooms()`), from `checkAndAdvanceStatus()` and from the date sweep in `GET /api/sadnaot` — quietly, with no banner or Caster log, and keeping the room's castings; חדרים בפועל drops accordingly. (2) As a backstop, `CLOSING → CLOSED` (and the `CLOSED → CLOSING` regression) count only active rooms with a facilitator, as do the מכתבים column and the Workshop Detail closing checklist, through new `src/lib/room-letters.ts`. Nothing new blocks מוכן — an unstaffed room already did, through its מצגת. No schema change, no migration; stuck workshops are fixed and close on their next visit. |
 | **9 Dec 2026** | — | **F-05 items 1–2: ייצוא פעילות שחקנים** (branch `actor_activity_export`, §14 F-05, §5.2, §8.5). A button on the ליהוק landing page, Manager and Caster (`CAN_EXPORT_ACTOR_ACTIVITY`), downloads an Excel file for a pay cycle (18th–17th), a calendar month or a custom range: sheet סדנאות (date, workshop, actors) and sheet שחקנים (actor, number of workshops, the workshops with dates). Step-2 castings on active rooms and scenarios, directors included and marked; past, non-cancelled workshops only. F-05's access widened from Manager-only for this export. `npm run check:actor-activity`. No schema change, no migration. |
+| **10 Dec 2026** | — | **Tentative workshops: not confirmed, not prepared** (branch `tentative_reminder`, §4.9, §3, §4.4, §4.8, §8.2, §8.3, §8.4, §8.6, §11). Workshops postponed with no new date are entered with a decision deadline as their date and ticked טנטטיבית; no נדחה status, `date` stays required. While tentative, a workshop raises no readiness alert and does not move to בתהליך סגירה when its date passes. Instead, from 14 days before the date and for as long as it stays undecided, it shows a decision reminder: *לא אושרה — לאשר או לבטל*. Open tentative workshops are purple on the table and the calendar; new `❓ טנטטיביות` filter with a count of decisions due. `npm run check:tentative`. No schema change, no migration. |
 
 ---
 

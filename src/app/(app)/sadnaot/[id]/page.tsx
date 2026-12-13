@@ -20,6 +20,7 @@ import {
 import { celebrate } from "@/lib/celebrate"
 import { pptBlockReason } from "@/lib/room-ppt"
 import { letterProgress } from "@/lib/room-letters"
+import { isOpenTentative, tentativeReminder, tentativeReminderPhrase } from "@/lib/tentative-workshop"
 
 // The participants' feedback Google Form is a single standing form shared by every
 // workshop — the copied מחרוזת is pasted into it as a new option, so the link sits
@@ -1186,7 +1187,14 @@ export default function WorkshopDetailPage() {
   // so the chip, the overlay and the gate cannot disagree.
   const minorTasks    = applicableMinorTasks(w)
   const minorProgress = minorTaskProgress(w)
-  const minorTone     = minorTaskTone(minorProgress.unmet.length, daysUntilWorkshop(w.date))
+  // Not confirmed, not prepared (§4.9): a tentative workshop's tasks stay grey
+  // however close the date — the only thing it owes is a decision.
+  const minorToneRaw  = minorTaskTone(minorProgress.unmet.length, daysUntilWorkshop(w.date))
+  const minorTone     = isOpenTentative(w) && minorToneRaw !== "done" ? "neutral" : minorToneRaw
+
+  // The decision reminder (§4.9). From live page state, like `readiness` above,
+  // so unticking טנטטיבית clears it on save.
+  const tentative = tentativeReminder(w)
 
   // Ticking is Manager + Tech on a live workshop — the same gate as every other
   // preparation field. A frozen or cancelled workshop shows the list read-only.
@@ -1204,6 +1212,18 @@ export default function WorkshopDetailPage() {
       <div className="px-4 md:px-8 pb-10 flex flex-col gap-5 md:gap-6 max-w-4xl w-full">
 
         {/* Banners */}
+        {tentative && (
+          <div className="bg-purple-50 border-2 border-purple-300 rounded-lg px-5 py-4 flex flex-col gap-1">
+            <p className="text-base font-bold text-purple-900">
+              ❓ סדנה טנטטיבית — לא אושרה. יש לאשר או לבטל
+            </p>
+            <p className="text-sm text-purple-800">
+              {tentative.daysUntil < 0
+                ? `התאריך (${fmtDate(w.date)}) עבר ועדיין לא הוחלט. הסדנה לא תיסגר מעצמה עד שתאושר.`
+                : `התאריך ${tentativeReminderPhrase(tentative.daysUntil)} (${fmtDate(w.date)}). לאישור — להסיר את הסימון ״טנטטיבית״ בעריכת הסדנה.`}
+            </p>
+          </div>
+        )}
         {readiness && (() => {
           // The big §4.3 blockers are listed in full; the משימות נוספות are
           // capped at three and the remainder counted, so a workshop missing
@@ -1328,7 +1348,7 @@ export default function WorkshopDetailPage() {
               <h1 className="text-lg font-bold text-gray-900">
                 {w.groupName}
                 {(hd ? hd.tentative : w.tentative) && (
-                  <span className="mr-2 px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 text-xs font-semibold leading-none">?</span>
+                  <span className="mr-2 px-1.5 py-0.5 rounded bg-purple-100 text-purple-700 text-xs font-semibold leading-none">? טנטטיבית</span>
                 )}
               </h1>
               <Link href={`/irgunnim/${w.orgId}`} className="text-sm text-navy hover:underline">{w.orgName}</Link>
@@ -1411,7 +1431,7 @@ export default function WorkshopDetailPage() {
                   <input type="checkbox" checked={hd.tentative}
                     onChange={(e) => setHeaderDraft({ ...hd, tentative: e.target.checked })}
                     className="w-4 h-4 accent-navy" />
-                  טנטטיב (?)
+                  טנטטיבית (?) — לא אושרה עדיין
                 </label>
                 <label className="flex items-center gap-2 text-sm cursor-pointer">
                   <input type="checkbox" checked={hd.directorRequested}
@@ -1420,6 +1440,11 @@ export default function WorkshopDetailPage() {
                   במאי/ת נדרש/ת
                 </label>
               </div>
+              {hd.tentative && !w.tentative && (
+                <p className="text-xs text-purple-700">
+                  אין עדיין תאריך? יש לרשום את התאריך שעד אליו צריך להחליט. שבועיים לפניו תופיע תזכורת לאשר או לבטל.
+                </p>
+              )}
               {hd.directorRequested && (
                 <div>
                   <label className="block text-xs text-gray-500 mb-1">הערות לבמאי/ת</label>
